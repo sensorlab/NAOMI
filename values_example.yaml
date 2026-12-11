@@ -1,11 +1,11 @@
-# For all values refer to 'helm_charts/SEMR/values.yaml'
+# For all values refer to 'helm_charts/NAOMI/values.yaml'
 # Change <CHANGE-ME> to IP of machine running the k8s cluster
 general:
   ip: "<CHANGE-ME>"
 
 # Ray
 # Ray can't be disabled currently
-rayVersion: "2.54.0"
+rayVersion: "2.61.0"
 headGroupSpecs:
   rayHead:
     resources:
@@ -78,6 +78,14 @@ flyte-binary:
             - FLYTE_AWS_ENDPOINT: "http://<CHANGE-ME>:30085"
             - FLYTE_AWS_ACCESS_KEY_ID: "minio"
             - FLYTE_AWS_SECRET_ACCESS_KEY: "miniostorage"
+            - RAY_AUTH_MODE: "disabled"  # Ray 2.61 clients expect token auth by default; NAOMI's Ray cluster has it off
+            # In-cluster service URLs under their standard names: mlflow, ray.init() and s3fs/pandas "s3://" find them on their own
+            - MLFLOW_TRACKING_URI: "http://{{ .Release.Name }}-mlflow-tracking.{{ .Release.Namespace }}.svc.cluster.local"
+            - RAY_ADDRESS: "ray://ray-serve-head-svc.{{ .Release.Namespace }}.svc.cluster.local:10001"
+            - AWS_ENDPOINT_URL: "http://{{ .Release.Name }}-minio.{{ .Release.Namespace }}.svc.cluster.local:9000"
+            - AWS_ACCESS_KEY_ID: "minio"
+            - AWS_SECRET_ACCESS_KEY: "miniostorage"
+            - NAOMI_SERVE_URL: "http://ray-serve-head-svc.{{ .Release.Namespace }}.svc.cluster.local:8000"  # Ray Serve endpoints: <url>/<route>
       task_resources: #adjust this for max flyte task pod resources (this is ceiling for task res. that you specify in example workflows)
         defaults:
           cpu: 2000m
@@ -92,6 +100,13 @@ flyte-binary:
 # MCP Server has generous premisions and can damage the cluster, enable at your own risk
 naomiMcp:
   enabled: false
+
+# NAOMI Agent: chat UI at http://<node_ip>:31009. Requires naomiMcp.enabled: true
+naomiAgent:
+  enabled: false
+  baseUrl: "http://<LLM-HOST>:11434/v1"  # Any OpenAI-compatible endpoint (Ollama, vLLM, OpenAI, ...), usually not the NAOMI node
+  model: "qwen3.5:9b-64k"                # Model name on that endpoint (tested with qwen3.5:9b, 64k context, on Ollama)
+  contextWindow: 65536                   # The model's context size in tokens
 
 # promethes&grafana
 kube-prometheus-stack:

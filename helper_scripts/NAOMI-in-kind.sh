@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+# Needs docker, kind, kubectl and helm. Tested with kind v0.33.0 (Kubernetes 1.37)
 
 
 # delete existing cluster if exists
@@ -55,6 +56,11 @@ nodes:
   # NAOMI MCP Server
   - containerPort: 31008
     hostPort: 31008
+    protocol: TCP
+    listenAddress: "0.0.0.0"
+  # NAOMI Agent
+  - containerPort: 31009
+    hostPort: 31009
     protocol: TCP
     listenAddress: "0.0.0.0"
   # Flyte
@@ -121,12 +127,26 @@ flyte-binary:
             - FLYTE_AWS_ENDPOINT: "http://$HOST_IP:30085"
             - FLYTE_AWS_ACCESS_KEY_ID: "minio"
             - FLYTE_AWS_SECRET_ACCESS_KEY: "miniostorage"
-       
+            - RAY_AUTH_MODE: "disabled"
+            - MLFLOW_TRACKING_URI: "http://{{ .Release.Name }}-mlflow-tracking.{{ .Release.Namespace }}.svc.cluster.local"
+            - RAY_ADDRESS: "ray://ray-serve-head-svc.{{ .Release.Namespace }}.svc.cluster.local:10001"
+            - AWS_ENDPOINT_URL: "http://{{ .Release.Name }}-minio.{{ .Release.Namespace }}.svc.cluster.local:9000"
+            - AWS_ACCESS_KEY_ID: "minio"
+            - AWS_SECRET_ACCESS_KEY: "miniostorage"
+            - NAOMI_SERVE_URL: "http://ray-serve-head-svc.{{ .Release.Namespace }}.svc.cluster.local:8000"
+
 minio:
   enabled: true
 
 naomiMcp:
   enabled: true
+
+# Uncomment to deploy the NAOMI agent (needs an OpenAI-compatible LLM endpoint)
+#naomiAgent:
+#  enabled: true
+#  baseUrl: "http://<LLM-HOST>:11434/v1"
+#  model: "qwen3.5:9b-64k"
+#  contextWindow: 65536
      
 kube-prometheus-stack:
   enabled: true
@@ -136,17 +156,18 @@ kube-prometheus-stack:
         enabled: true
 EOF
 
-# Install NAOMI-0.4.1 with a Helm command in a namespace called "project"
+# Install NAOMI-0.6.3 with a Helm command in a namespace called "project"
 helm repo add naomi_charts https://copandrej.github.io/NAOMI/
 helm repo update
-helm install naomi naomi_charts/NAOMI --version 0.4.1 --values values-kind.yaml -n project --create-namespace
+helm install naomi naomi_charts/NAOMI --version 0.6.3 --values values-kind.yaml -n project --create-namespace
 
 rm values-kind.yaml
 echo "✅ NAOMI deployment is in progress. This will take a few minutes. You can check the status of the pods with: kubectl get pods -n project -w"
 echo "Dashboards are available at:"
 echo "Ray: http://$HOST_IP:30265/"
-echo "Flyte: http://$HOST_IP:31082/"
+echo "Flyte: http://$HOST_IP:31082/console"
 echo "MinIO: http://$HOST_IP:30090/"
 echo "Grafana: http://$HOST_IP:30000/"
 echo "MLflow: http://$HOST_IP:31007/#/models"
 echo "NAOMI MCP: http://$HOST_IP:31008/mcp"
+echo "NAOMI Agent (if enabled): http://$HOST_IP:31009/"
