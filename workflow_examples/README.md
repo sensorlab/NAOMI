@@ -87,7 +87,7 @@ Note: If you want to use MinIO for data storage like QoE example, see [MinIO Int
 
 ## Step 3: Model Training with Ray
 
-Replace our example model with your model in train_ray.py. Here you can also adjust the parameters for Ray, such as number of CPUs, memory, etc. For more information refer to Ray docs. Note that we use SYSTEM_IP environment variable to connect to Ray cluster, which is set when executing the workflow later. The arguments to flyte task train can be set when running the flyte workflow so you can control the number of epochs, batch size. This can be useful for automation. Add parameters to flyte tasks if needed. 
+Replace our example model with your model in train_ray.py. Here you can also adjust the parameters for Ray, such as number of CPUs, memory, etc. For more information refer to Ray docs. The examples connect through SYSTEM_IP, set when running the workflow. New workflows don't need it: NAOMI sets `RAY_ADDRESS`, `MLFLOW_TRACKING_URI`, `AWS_*` (MinIO) and `NAOMI_SERVE_URL`, so `ray.init()`, MLflow and s3fs connect on their own. The arguments to flyte task train can be set when running the flyte workflow so you can control the number of epochs, batch size. This can be useful for automation. Add parameters to flyte tasks if needed. 
 
 
 ```python
@@ -128,7 +128,7 @@ We can also store the model to MLFlow if needed. See [MLflow Integration](#mlflo
 In some cases you might need to add aditional dependencies to Ray cluster. It should already cover most of the ML use cases however if something specific is needed you can add them to Ray init configuration. For example we had to do this for our TinyML examples. If you need to install additional Python packages, you can do it like this. 
 
 ```python
-runtime_env = {"pip": ["silabs-mltk[full]==0.19.0"]}
+runtime_env = {"pip": ["scikit-learn"]}
 ray.init(address=f"ray://{SYSTEM_IP}:30001", ignore_reinit_error=True, runtime_env=runtime_env)
 ```
 
@@ -213,11 +213,22 @@ Make sure to adjust __init__.py to include any new tasks. See the QoE example fo
 
 ## Step 6: Build and Deploy
 
-Next step is to build the Docker image for your workflow and run it on NAOMI. This involves creating a Dockerfile, building the image, and pushing it to your container registry. All our examples use the same template for this process. However feel free to copy docker_build.sh and Dockerfile and requirements.txt from the workflow_examples directory to your own project directory.
+Next step is to build the Docker image for your workflow and run it on NAOMI. This involves creating a Dockerfile, building the image, and pushing it to your container registry. All our examples use the same template for this process; feel free to copy docker_build.sh and Dockerfile from the workflow_examples directory to your own project directory.
 
 ### 1. Setup Requirements
 
-Adjust requirements.txt with all dependencies for your ML code. See the requirements from our examples as a template. Core requirements for NAOMI should not be removed. (Ray, FastAPI, mlflow, flytekit, pillow, s3fs, kubernetes)
+Flyte tasks talk to the Ray cluster through the Ray client, which only works when Ray and Python versions match the cluster exactly (Ray 2.61.0, Python 3.11).
+The easiest way is to build on the NAOMI Ray image, which already has Ray, TensorFlow/Keras, PyTorch, scikit-learn, XGBoost, LightGBM, MLflow, flytekit and the other core packages, and add only what your code needs:
+
+```dockerfile
+FROM copandrej/ijs-custom:ray-amd64-ray261-ml
+USER root
+RUN uv pip install --system <your extra packages>
+COPY . /root
+```
+
+You can also use your own base image, as long as it has Python 3.11, `ray==2.61.0` and `flytekit`.
+Packages used inside Ray tasks (`@ray.remote` functions) must also be available on the Ray cluster: either in the Ray image or via `runtime_env={"pip": [...]}` (see Step 3).
 
 ### 2. Docker Image
 
@@ -258,7 +269,7 @@ Useful API endpoints and dashboards for NAOMI:
 
 - Ray API: `ray://{SYSTEM_IP}:30001`
 - Ray Dashboard: `http://{SYSTEM_IP}/ray/`
-- Flyte Dashboard: `http://{SYSTEM_IP}:31082`
+- Flyte Dashboard: `http://{SYSTEM_IP}:31082/console`
 - Grafana Dashboard: `http://{SYSTEM_IP}:30000` (credentials: admin/prom-operator)
 - Prometheus: `http://{SYSTEM_IP}:30002`
 - MinIO: `http://{SYSTEM_IP}:30090` (credentials: minio/miniostorage)
